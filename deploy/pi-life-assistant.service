@@ -1,0 +1,38 @@
+[Unit]
+Description=Pi Life Assistant (port 8011)
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=pi-life-assistant
+Group=pi-life-assistant
+WorkingDirectory=/opt/pi-life-assistant
+EnvironmentFile=/etc/pi-life-assistant.env
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/pi-life-assistant/.venv/bin/uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8011 --workers 1 --limit-concurrency 32 --timeout-keep-alive 5 --no-access-log
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+UMask=0077
+StateDirectory=pi-life-assistant
+StateDirectoryMode=0700
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+NoNewPrivileges=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ReadWritePaths=/var/lib/pi-life-assistant
+MemoryMax=768M
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target
