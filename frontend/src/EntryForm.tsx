@@ -8,7 +8,7 @@ export const zone = 'America/Chicago'
 export const formatDate = (value:string) => DateTime.fromISO(value, {zone}).toFormat('MMM d · h:mm a')
 const names:Record<Kind,string> = {meals:'meal', workouts:'workout', study:'study session', water:'water intake', activities:'activity'}
 
-export default function EntryForm({kind, entry, onClose, onSave}:{kind:Kind;entry?:Entry;onClose:()=>void;onSave:()=>void}) {
+export default function EntryForm({kind, entry, inboxId, onClose, onSave}:{kind:Kind;entry?:Entry;inboxId?:number;onClose:()=>void;onSave:()=>void}) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [busy,setBusy] = useState(false), [analyzing,setAnalyzing] = useState(false), [error,setError] = useState('')
   const [file,setFile] = useState<File>(), [preview,setPreview] = useState('')
@@ -25,9 +25,9 @@ export default function EntryForm({kind, entry, onClose, onSave}:{kind:Kind;entr
     return <label>{label}<input name={key} value={fields[key]} type={type} required={key!=='notes'} min={type==='number'?0:undefined} max={max} step={type==='number'?'any':undefined} maxLength={type==='text'?200:undefined} onChange={e=>change(key,e.target.value)}/></label>
   }
   async function analyze() {
-    if (!file) return
+    if (!file && !inboxId) return
     setAnalyzing(true);setError('')
-    try {const form = new FormData();form.append('file',file);const result = await api<Record<string,string|number>>('/ai/meal',{method:'POST',body:form});setFields(f=>({...f,...Object.fromEntries(Object.entries(result).map(([k,v])=>[k,String(v)]))}))}
+    try {const form = new FormData();if(file)form.append('file',file);const result = await api<Record<string,string|number>>(inboxId?`/ai/inbox/${inboxId}/meal`:'/ai/meal',{method:'POST',...(inboxId?{}:{body:form})});setFields(f=>({...f,...Object.fromEntries(Object.entries(result).map(([k,v])=>[k,String(v)]))}))}
     catch(e){setError((e as Error).message)} finally {setAnalyzing(false)}
   }
   async function submit(e:FormEvent) {
@@ -44,13 +44,15 @@ export default function EntryForm({kind, entry, onClose, onSave}:{kind:Kind;entr
     if(kind==='activities') Object.assign(payload,{name:fields.name,category:fields.category,minutes:num('minutes')})
     setBusy(true)
     try {
-      if(kind==='meals'&&!entry) {const form=new FormData();form.append('payload',JSON.stringify(payload));if(file)form.append('file',file);await api('/meals/confirm',{method:'POST',body:form})}
+      if(inboxId) await api(`/inbox/${inboxId}/confirm-log`,{method:'POST',body:JSON.stringify(payload)})
+      else if(kind==='meals'&&!entry) {const form=new FormData();form.append('payload',JSON.stringify(payload));if(file)form.append('file',file);await api('/meals/confirm',{method:'POST',body:form})}
       else await api(`/${kind}${entry?'/'+entry.id:''}`,{method:entry?'PUT':'POST',body:JSON.stringify(payload)})
       onSave()
     } catch(e){setError((e as Error).message)} finally {setBusy(false)}
   }
   return <dialog ref={dialog} onCancel={e=>{e.preventDefault();if(!busy&&!analyzing)onClose()}} className="modal"><form onSubmit={submit}>
-    <div className="modal-title"><div><p className="eyebrow">A little progress, recorded</p><h2>{entry?'Edit':'Log'} {names[kind]}</h2></div><button type="button" className="icon-button" aria-label="Close" disabled={busy||analyzing} onClick={onClose}><X/></button></div>
+    <div className="modal-title"><div><p className="eyebrow">A little progress, recorded</p><h2>{entry&&!inboxId?'Edit':'Log'} {names[kind]}</h2></div><button type="button" className="icon-button" aria-label="Close" disabled={busy||analyzing} onClick={onClose}><X/></button></div>
+    {kind==='meals'&&inboxId&&<div className="notice"><p>Review and confirm before this becomes a logged meal. Requesting analysis sends the Inbox photo to OpenAI.</p><button type="button" className="text-button" disabled={analyzing} onClick={analyze}>{analyzing?'Analyzing…':'Analyze Inbox photo'}</button></div>}
     {kind==='meals'&&!entry&&<div className="photo-upload">
       {preview&&<img src={preview} alt="Meal to review"/>}
       <div className="flex flex-wrap gap-2"><label className="button secondary"><Camera size={18}/> Take photo<input className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" onChange={e=>setFile(e.target.files?.[0])}/></label><label className="button secondary">Choose photo<input className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" onChange={e=>setFile(e.target.files?.[0])}/></label>{file&&<button type="button" className="text-button" onClick={()=>{setFile(undefined);setPreview('')}}>Remove</button>}</div>
@@ -63,6 +65,6 @@ export default function EntryForm({kind, entry, onClose, onSave}:{kind:Kind;entr
     {kind==='water'&&field('milliliters','Water (ml)','number',10000)}
     {kind==='activities'&&<><div className="form-grid">{field('name','Activity name')}{field('category','Category')}</div>{field('minutes','Duration (minutes)','number',1440)}</>}
     <div className="form-grid">{field('occurred_at','Date & time · Chicago','datetime-local')}<label>Notes (optional)<textarea maxLength={4000} value={fields.notes} onChange={e=>change('notes',e.target.value)}/></label></div>
-    {error&&<p role="alert" className="error">{error}</p>}<div className="modal-footer"><button type="button" className="button secondary" disabled={busy||analyzing} onClick={onClose}>Cancel</button><button className="button primary" disabled={busy||analyzing}>{busy?'Saving…':kind==='meals'&&!entry?'Confirm & save meal':'Save '+names[kind]}</button></div>
+    {error&&<p role="alert" className="error">{error}</p>}<div className="modal-footer"><button type="button" className="button secondary" disabled={busy||analyzing} onClick={onClose}>Cancel</button><button className="button primary" disabled={busy||analyzing}>{busy?'Saving…':kind==='meals'&&(!entry||inboxId)?'Confirm & save meal':'Save '+names[kind]}</button></div>
   </form></dialog>
 }

@@ -1,5 +1,5 @@
 export type Kind = 'meals' | 'workouts' | 'study' | 'water' | 'activities'
-export type Section = 'Overview' | 'Nutrition' | 'Workouts' | 'Activities' | 'AI Assistant' | 'Settings'
+export type Section = 'Inbox' | 'Knowledge' | 'Overview' | 'Nutrition' | 'Workouts' | 'Activities' | 'AI Assistant' | 'Settings'
 export type Totals = {calories:number;protein:number;carbs:number;fat:number;water_ml:number;workout_minutes:number;study_minutes:number;activity_count:number}
 export type Exercise = {name:string;sets:number;reps:number;weight_kg:number}
 export type Entry = {id:number;occurred_at:string;notes:string;name?:string;portions?:string;calories?:number;protein?:number;carbs?:number;fat?:number;uncertainty_note?:string;photo?:string|null;workout_type?:string;minutes?:number;exercises?:Exercise[];subject?:string;milliliters?:number;category?:string}

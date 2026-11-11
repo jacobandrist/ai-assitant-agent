@@ -119,7 +119,7 @@ tailscale serve status
 
 The unit starts on boot, restarts on failure, has a private temp directory, runs without root privileges, and limits writes to its own state directory. Its memory cap is 768 MB. See [systemd execution settings](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html).
 
-For an update, first build and test the new checkout, stop **only this service**, back up data, copy only `backend/`, `frontend/dist/`, and `deploy/` into their matching `/opt/pi-life-assistant/` directories, install the new `backend/requirements.lock` into its venv, then start **only pi-life-assistant**. Never sync `.env` or data directories over the live state. Keep the previous source/build and backup for rollback. Schema version 1 is initialized transactionally and startup rejects unknown versions. Future schema changes must add an explicit migration before deployment; `create_all` is not treated as a migration engine.
+For an update, first build and test the new checkout, stop **only this service**, back up data, copy only `backend/`, `frontend/dist/`, and `deploy/` into their matching `/opt/pi-life-assistant/` directories, install the new `backend/requirements.lock` into its venv, then start **only pi-life-assistant**. Never sync `.env` or data directories over the live state. Keep the previous source/build and backup for rollback. Schema version 2 uses an explicit additive migration from version 1, with a SQLite backup before upgrade. Startup rejects unknown versions. Future schema changes require another explicit migration; existing tables are never dropped or recreated.
 
 Consistent backup (choose a new destination path):
 
@@ -129,7 +129,7 @@ sudo python3 /opt/pi-life-assistant/deploy/backup.py /var/lib/pi-life-assistant 
 sudo systemctl start pi-life-assistant
 ```
 
-Protect backups like the original personal data. To restore, stop only this service, move its current state directory aside, copy a complete backup (database and images) to `/var/lib/pi-life-assistant`, set owner `pi-life-assistant:pi-life-assistant` recursively and directory mode 700, and restart. Restore code matching the database schema version. Do not copy a live WAL database using ordinary `cp`; the backup script uses SQLite's backup API.
+Protect backups like the original personal data. To restore, stop only this service, move its current state directory aside, copy a complete backup (database, images, and inbox-files) to `/var/lib/pi-life-assistant`, set owner `pi-life-assistant:pi-life-assistant` recursively and directory mode 700, and restart. Restore code matching the database schema version. Do not copy a live WAL database using ordinary `cp`; the backup script uses SQLite's backup API.
 
 Troubleshooting: a 503 AI error means missing credentials, provider failure, refusal, or invalid structured output—manual logging remains available. A 401 means the configured app token is needed. A 413 means the request/photo is too large. A 422 upload error means invalid image content or excessive pixel count. A frontend 503 means `frontend/dist` is missing or `FRONTEND_DIR` is wrong. Startup port errors require inspecting 8011's owner, not killing arbitrary processes. If local health works but remote access fails, check Tailscale membership, Serve mapping, and tailnet permissions.
 
@@ -140,3 +140,102 @@ Troubleshooting: a 503 AI error means missing credentials, provider failure, ref
 `/api/{meals,workouts,study,water,activities}` supports POST and paginated GET (`start`, `end`, `limit`, `offset`); `/{id}` supports full-record PUT and DELETE. `/api/dashboard?day=YYYY-MM-DD`, `/api/goals` GET/PUT, `/api/ai/meal` multipart POST (`file`), `/api/meals/confirm` multipart POST (`payload` JSON + optional `file`), `/api/meals/{id}/photo`, `/api/chat` GET/POST/DELETE, `/api/status`, and `/api/health` complete the API. `/openapi.json` exposes the generated contract; interactive docs are disabled in the private deployment.
 
 AI implementation references: [structured outputs](https://developers.openai.com/api/docs/guides/structured-outputs), [image inputs](https://developers.openai.com/api/docs/guides/images-vision), and [function calling](https://developers.openai.com/api/docs/guides/function-calling).
+
+## Phase 2 — Knowledge OS and Universal Inbox
+
+Development remains **local on the MacBook, port 8011**. No Raspberry Pi access or deployment is part of Phase 2. Existing nutrition, workouts, activities, goals, chat, and their records are preserved.
+
+### Start the updated application locally
+
+From `/Users/jacobandrist/ai-assistant-agent`:
+
+```bash
+# The existing virtual environment and dependencies are sufficient; no new packages.
+cd frontend
+npm run typecheck
+npm run build
+cd ..
+.venv/bin/uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8011 --no-access-log
+```
+
+If the previous Pi Life process is already using 8011, stop **that verified local process only** (Ctrl-C in its terminal), then run the command above. Do not run a second server on an alternate production port, kill arbitrary processes, or touch port 8000. The test server remains isolated on 8012.
+
+### Screens and routes
+
+| Screen | Route / location |
+| --- | --- |
+| Universal capture and conversation | `http://127.0.0.1:8011/#inbox` → Conversation |
+| Tasks / due tasks, Ideas, Wishlist | Inbox tabs |
+| Cross-section search | Inbox → Search |
+| Knowledge Library | `http://127.0.0.1:8011/#knowledge` |
+| Resource detail | `http://127.0.0.1:8011/#knowledge/<resource-id>` |
+| Domains, nested topics, locks, merges | Knowledge → Topics |
+| Goal-based collections | Knowledge → Collections |
+| Continue learning, rediscovery, progress | Knowledge → Learn |
+| Due spaced reviews | Knowledge → Review |
+| Existing assistant, now knowledge-aware | `http://127.0.0.1:8011/#ai-assistant` |
+
+All eight navigation sections remain available. On narrow phones, swipe the bottom navigation horizontally to reach the remaining sections. Resource links survive refresh.
+
+### Capture and route
+
+Send text, a URL, one JPEG/PNG/WebP image, or one UTF-8 plain text document. Images use the existing 8 MB / 20-million-pixel checks and are sanitized to JPEG; text documents are capped at 256 KB. Original message text, attachment names, sanitized image/text content, and timestamps are retained in Inbox. This preserves the original capture even when routing changes; photo metadata is deliberately stripped, not preserved byte-for-byte.
+
+A capture is committed **before** AI is called. The client reuses a submission key on retries; the database enforces uniqueness and rejects reuse with different content. Sending identical text as an intentional new message creates a new capture. Duplicate confirmation requests cannot create duplicate logs. Inbox messages are paginated in groups of 30 in the UI.
+
+“Ask AI to sort” uses validated structured classification. With no key, the original capture remains saved and a helpful error appears; choose a destination manually. Multiple/ambiguous requests ask for clarification or manual destination selection. Supported routing includes Knowledge, Tasks, Ideas, Wishlist, all existing log types, and chat. Automatic routing is limited to safe captures. The AI has no purchase, delete, merge, or scheduling tool.
+
+- Ideas, tasks, wishlist items, and Knowledge resources retain their source Inbox ID.
+- **All health/activity logs require editable confirmation**, including meal nutrition. The original photo can already exist as an Inbox attachment, but no meal record/photo copy is created until confirmation.
+- Tasks created by routing are **unscheduled**. Set an explicit Chicago due date/time in the Task editor. The due/overdue list is in-app only; there are no scheduled phone notifications.
+- Correcting a saved capture requires confirmation and archives its former destination. The original message and classification events remain. Returning to a previous safe destination reuses its original record. Already-confirmed logs must be edited/deleted in their existing section; recapture if another log is needed.
+- Deleted organizer items and archived Knowledge resources have “Show deleted/archived” views and restore actions. Inbox originals are retained rather than silently deleted.
+- Inbox questions use actual activity and knowledge retrieval. The last three answered Inbox exchanges provide conversational context. Chat cannot mutate data or claim a save operation.
+
+### Knowledge, organization, and evidence
+
+Resources have a title, URL, source type, capture notes, supplied source text, personal notes, timestamps, learning status, and many-to-many topics/tags/collections. Domains are user-created broad areas. Topics can nest; cycles are rejected. Resources have one identity even when assigned to several topics and collections.
+
+Search uses SQLite FTS5 for title/source/capture/personal-note text and matching topic/tag/concept names, without embeddings or an external index. Common question filler words are omitted; meaningful words are OR-matched. Search is bounded to 100 resources, organizer lists to 200, and AI retrieval to 12 resource excerpts and 20 organizer items. These are a lightweight first implementation, not an exhaustive semantic search engine. An archived item is excluded from normal retrieval.
+
+**No arbitrary URL is fetched by this implementation.** Public HTTP(S) URLs are validated, credentials/custom ports and private literal addresses/local hostnames are rejected, and links are retained as bookmarks. This avoids server-side network access and DNS-rebinding/redirect SSRF. TikTok, Instagram, YouTube and other inaccessible links are explicitly not analyzed; there is no download, scraping, authentication bypass, or guessed video summary. Paste accessible text/transcripts or your own original note to enable analysis. Uploaded text documents become source text when routed to Knowledge (first 30,000 characters; the full original remains attached).
+
+When AI sorting routes a capture with supplied text to Knowledge, it also attempts source analysis and suggests organization. For manual resources or retries, use **Analyze source text**. Existing topics are preferred; suggested tags/new topics await approval. AI never renames, deletes, merges, or moves established topics. Topic locks block merges. Manual rename/move is explicit; child/resource assignments must be moved before an empty topic can be archived. Merge confirmation archives the source topic and moves assignments; Undo restores the snapshot only if assignments have not changed since the merge.
+
+Resource detail separates:
+
+1. Supplied source text and source claims.
+2. AI summary and explanation (editable).
+3. Evidence/uncertainty, explicitly **not independently verified**.
+4. Your notes and experiences.
+
+Shared concept labels link resources through a join table, preserving source references. Relatedness and repeated claims do **not** imply truth or consensus. Editing source text clears its stale AI analysis and concept associations. Summaries, explanations, claims, uncertainty, and concept labels can be edited. Approve/reject topic/tag suggestions separately.
+
+“Ask your library” retrieves actual saved resources and returns validated resource IDs with clickable citations. The general AI Assistant also has a read-only knowledge/organizer search tool and cites resource titles/IDs in its text. Neither may summarize missing source content. Model factual accuracy and live performance remain unverified; citations identify stored sources, not independently verified facts.
+
+### Learn and Review
+
+From a resource with supplied text, generate **Understand**, **Recall**, **Apply**, or **Review** material. The first implementation creates a short explanation, one recall question with a revealable suggested answer, and a practical exercise, and stores the session. It does not generate medical treatment or financial prescriptions. Previous sessions remain available.
+
+Progress is explicit: Saved → Explored → Understood → Practiced → Reviewed. Merely opening a resource or generating a session changes no progress. Review attempts store your answer and self-rating; “Again” schedules 1 day, “Needs practice” 3 days, and “Comfortable” at least 7 days, doubling subsequent comfortable intervals up to 90 days. There is no forced streak, automatic task creation, or claim that AI grading proves understanding. Learn Today shows continue-learning items, due reviews, older resources to rediscover, and status counts over its bounded 200-resource view.
+
+### Migration and persistence
+
+`backend/app/database.py` contains migration **002**, guarded by SQLite `PRAGMA user_version`. On a version-1 database, startup first makes `DATA_DIR/assistant.sqlite3.pre-v2.bak` using SQLite's backup API (including committed WAL data). It then applies a single transaction that creates the Phase 2 tables, association indexes, FTS5 table, and synchronization triggers and changes `user_version` to 2. Existing version-1 tables and records are not modified or recreated. Repeated startup is a no-op migration. Unknown newer versions fail closed. Fresh databases initialize version 1 then apply migration 2.
+
+Added tables: `inbox_messages`, `inbox_attachments`, `intent_events`, `domains`, `topics`, `tags`, `collections`, `concepts`, `resources`, `resource_topics`, `resource_tags`, `resource_collections`, `resource_concepts`, `organizer_items`, `topic_merges`, `learning_sessions`, and `review_attempts`, plus the `resource_search` FTS index. `organizer_items.kind` keeps Tasks, Ideas, and Wishlist logically distinct with independent lists and fields.
+
+Confirmed meal photos remain in `DATA_DIR/images`; Inbox files live in `DATA_DIR/inbox-files`. Both are outside the build tree. The backup utility now includes both directories. Keep the pre-v2 database backup and matching old source if rollback is necessary; there is no destructive automatic downgrade. Restoring that backup would discard **new** Phase 2 data, so take a current full backup before any rollback. Normal startup never resets SQLite.
+
+New endpoints inherit the existing token, same-origin write, request-size, and AI-rate-limit guards. Attachment downloads require the same access token. OpenAI calls use validated structured outputs, bounded input, `store=False`, and server-side credentials. Source text is untrusted data, never executable instructions. Classification sends your message; Knowledge analysis sends supplied text and topic names; library chat sends retrieved excerpts and selected records; learning sends the selected resource text. Photos are only sent on explicit meal analysis. No background third-party URL requests occur.
+
+### Deliberately deferred / first-implementation limits
+
+- Automatic web-page extraction, video download/transcription, screenshot OCR, PDF ingestion, and analysis of image-only Knowledge captures. PDF uploads are rejected with a supported-format error; keep a link and add accessible text/screenshots instead.
+- Natural-language due-time resolution. Every routed reminder is unscheduled until edited; missing times are never invented.
+- Sophisticated interest recommendations, semantic embeddings, cross-resource synthesized curricula, automatic quiz grading, and concept-level scheduling. Current learning/review is resource-based, and shared concepts use normalized names.
+- Multi-attachment messages and multi-action execution from one message. Ambiguous/multiple intents can be clarified and captured separately.
+- Topic merge undo is exposed immediately after a merge; the API/audit record remains available after reload. It refuses stale undo rather than overwriting later edits.
+- Browser notification delivery, all excluded integrations, and Raspberry Pi deployment remain out of scope.
+
+The result is a usable Inbox/Knowledge/organizer/learning foundation, not a claim that every advanced feature in the Phase 2 brief is complete. See `VALIDATION.md` for the exact tested scope.

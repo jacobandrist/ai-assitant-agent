@@ -33,7 +33,7 @@ class Guard:
                 return await reject(403, 'Cross-origin requests are not allowed.')
             if headers.get(b'sec-fetch-site') == b'cross-site':
                 return await reject(403, 'Cross-site requests are not allowed.')
-            limit = 9 * 1024 * 1024 if path in ('/api/meals/confirm', '/api/ai/meal') else 64 * 1024
+            limit = 9 * 1024 * 1024 if path in ('/api/meals/confirm', '/api/ai/meal', '/api/inbox') else 256 * 1024 if path.startswith('/api/knowledge/resources') else 64 * 1024
             body, size = [], 0
             while True:
                 message = await receive()

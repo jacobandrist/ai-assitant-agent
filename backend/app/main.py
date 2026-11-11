@@ -39,6 +39,9 @@ def create_app(settings=default_settings):
         with sessions() as session:
             yield session
 
+    from .knowledge_routes import install
+    install(app, db, settings)
+
     @app.exception_handler(AIUnavailable)
     async def ai_error(_, error):
         return JSONResponse({'detail': str(error)}, status_code=503)

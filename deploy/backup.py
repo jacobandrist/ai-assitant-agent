@@ -18,4 +18,6 @@ with sqlite3.connect(args.source / 'assistant.sqlite3') as source:
     with sqlite3.connect(args.destination / 'assistant.sqlite3') as target:
         source.backup(target)
 shutil.copytree(args.source / 'images', args.destination / 'images')
+if (args.source / 'inbox-files').is_dir():
+    shutil.copytree(args.source / 'inbox-files', args.destination / 'inbox-files')
 print(f'Backup saved to {args.destination}')

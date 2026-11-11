@@ -20,3 +20,13 @@ dist/
 *.sqlite
 *.sqlite3
 uploads/
+
+# Local state, migration backups, downloaded runtimes and test artifacts
+data/
+*.sqlite3-*
+*.sqlite3.pre-v2.bak
+.bootstrap/
+.python/
+.uv-cache/
+frontend/test-results/
+frontend/playwright-report/

@@ -1,0 +1,9 @@
+export type Named = {id:number;name:string}
+export type Topic = Named & {parent_id:number|null;domain_id:number|null;locked:boolean;archived:boolean}
+export type Organization = {domains:Named[];topics:Topic[];collections:(Named & {description:string})[];tags:Named[]}
+export type Attachment = {id:number;filename:string;media_type:string}
+export type Capture = {id:number;text:string;created_at:string;destination:string;state:string;reply:string;target_id:number|null;classification:{title?:string;explanation?:string;clarification?:string;minutes?:number};attachments:Attachment[]}
+export type Analysis = {summary:string;explanation:string;claims:string[];uncertainty:string;concepts:string[]}
+export type Resource = {id:number;archived:boolean;title:string;url:string;source_type:string;capture_notes:string;content:string;personal_notes:string;analysis:Partial<Analysis>;suggestions:{topic_ids?:number[];tags?:string[];new_topic?:string};analysis_state:string;learning_status:string;review_due:string|null;source_message_id:number|null;topics:Named[];tags:Named[];collections:Named[];concepts:Named[];created_at:string;updated_at:string;related?:{id:number;title:string}[];attachments?:Attachment[]}
+export type Item = {id:number;kind:string;title:string;description:string;original_thought:string;summary:string;notes:string;category:string;topic_ids:number[];due_at:string|null;priority:string;status:string;price:number|null;url:string;source_message_id:number|null}
+export type Lesson = {id:number;mode:string;resource_id:number;material:{explanation:string;question:string;suggested_answer:string;exercise:string}}
