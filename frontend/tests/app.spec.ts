@@ -140,4 +140,7 @@ test('WHOOP workouts show ten at a time',async({page})=>{
  await page.getByRole('button',{name:'Load more workouts'}).click()
  await expect(list).toHaveCount(23)
  await expect(page.getByRole('button',{name:'Load more workouts'})).toHaveCount(0)
+ await page.getByRole('button',{name:'Workouts',exact:true}).click()
+ await expect(page.locator('.whoop-card details')).toHaveAttribute('open','')
+ await expect(page.locator('.whoop-card details .record')).toHaveCount(10)
 })

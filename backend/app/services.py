@@ -108,3 +108,49 @@ def retrieve_data(db, query: s.DataQuery):
     return dict(start=str(query.start), end=str(query.end), timezone='America/Chicago', totals=summarize(data),
                 counts={kind: len(rows) for kind, rows in data.items()}, records=details,
                 detail_limit_per_category=50, active_days=len({local_date(r) for rows in data.values() for r in rows}))
+
+
+def add_whoop_to_dashboard(summary, manual_workouts, whoop_data):
+    """Read-only WHOOP overlay; matched manual sessions remain the single counted workout."""
+    from .whoop import workout_intervals
+    intervals = workout_intervals(whoop_data.get('workouts', []))
+    for start, end, record in intervals:
+        stamp = start.astimezone(CHICAGO).date()
+        if stamp < min(summary['week_start'], summary['days'][0]['date']) or stamp > summary['date']:
+            continue
+        duration = round((end-start).total_seconds()/60)
+        matched = False
+        for manual in manual_workouts:
+            manual_start = datetime.fromisoformat(manual.occurred_at)
+            manual_end = manual_start + timedelta(minutes=manual.minutes)
+            overlap = max(0, (min(end,manual_end)-max(start,manual_start)).total_seconds()/60)
+            end_anchored_start = manual_start - timedelta(minutes=manual.minutes)
+            end_overlap = max(0, (min(end,manual_start)-max(start,end_anchored_start)).total_seconds()/60)
+            if max(overlap,end_overlap) >= min(duration,manual.minutes)*0.5:
+                matched = True
+                break
+        if matched:
+            continue
+        if stamp == summary['date']:
+            summary['today']['workout_minutes'] += duration
+        if stamp >= summary['week_start']:
+            summary['week']['workout_minutes'] += duration
+        for day in summary['days']:
+            if day['date'] == stamp:
+                day['workout_minutes'] += duration
+        summary['timeline'].append(dict(id=0, kind='workouts', title='WHOOP · '+record['sport_name'],
+                                       detail=f'{duration} min', occurred_at=start.isoformat()))
+    for cycle in whoop_data.get('cycles', []):
+        try:
+            start = datetime.fromisoformat(cycle['start'].replace('Z', '+00:00'))
+            energy = cycle.get('score', {}).get('kilojoule')
+            if (start.astimezone(CHICAGO).date() <= summary['date'] and
+                    cycle.get('score_state') == 'SCORED' and isinstance(energy, (int,float)) and
+                    0 <= energy <= 100000):
+                summary['whoop_energy_kcal'] = round(energy / 4.184)
+                break
+        except (KeyError, TypeError, ValueError, AttributeError):
+            continue
+    summary['timeline'] = sorted(summary['timeline'], key=lambda row: row['occurred_at'], reverse=True)[:12]
+    summary['active_days'] = len({day['date'] for day in summary['days'] if summary['week_start'] <= day['date'] <= summary['date'] and any(day[key] for key in ('calories','water_ml','workout_minutes','study_minutes','activity_count'))})
+    return summary

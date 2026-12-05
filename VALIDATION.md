@@ -123,3 +123,8 @@ Reproduce backend checks from `backend`: `../.venv/bin/python -m pytest tests -q
 - The pre-existing Starlette test-transport deprecation warning remains. Browser fixtures mock WHOOP responses; unconfigured real Settings state was also exercised. Existing tracked overview screenshots were restored after the tests to avoid unrelated binary changes.
 
 Live local smoke check after restart: `/api/health` returned 200, `/api/whoop` returned 200 with `configured=false` and `connected=false`, and `/api/ai/log-draft` returned 200 with `kind=workouts` for “I worked out for 43 minutes”. The draft check saved no records. Localhost checks required sandbox approval.
+
+
+## WHOOP dashboard integration — December 4, 2026
+
+WHOOP workout duration now contributes to Overview Movement, daily/weekly progress and activity charts. Matching manual sessions count once based on overlapping time intervals. WHOOP workouts appear at the top of the Workouts tab with the 10-at-a-time list expanded. The Calories card displays latest scored WHOOP cycle energy burned separately from food consumed; WHOOP does not provide meal intake, hydration or study time. The main SQLite schema is unchanged and WHOOP records remain in the integration store. No live WHOOP provider calls were made for these changes. Backend tests, TypeScript/build and desktop/mobile UI tests passed; Final checks: 121 backend tests passed; TypeScript and production build passed; the affected WHOOP desktop and iPhone browser tests passed.

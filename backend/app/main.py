@@ -67,7 +67,11 @@ def create_app(settings=default_settings):
 
     @app.get('/api/dashboard', response_model=s.Dashboard)
     def dashboard(day: date | None = None, session=Depends(db)):
-        return services.dashboard(session, day or services.today())
+        result = services.dashboard(session, day or services.today())
+        if app.state.whoop.status()['connected']:
+            manual = services.records(session, 'workouts', min(result['week_start'], result['days'][0]['date']), result['date'], limit=None)
+            result = services.add_whoop_to_dashboard(result, manual, app.state.whoop.status()['data'])
+        return result
 
     @app.get('/api/goals', response_model=s.GoalsIn)
     def get_goals(session=Depends(db)):

@@ -143,6 +143,7 @@ class Timeline(Schema):
 
 
 class Dashboard(Schema):
+    whoop_energy_kcal: int | None = None
     date: date
     today: Totals
     week: Totals

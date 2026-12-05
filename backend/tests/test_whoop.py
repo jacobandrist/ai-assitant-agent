@@ -103,3 +103,30 @@ def test_pagination_failure_preserves_snapshot(secured,monkeypatch):
     monkeypatch.setattr(whoop,'request',Mock(return_value={'records':[record()], 'next_token':'repeated'}))
     assert secured.post('/api/whoop/sync').status_code==503
     assert secured.get('/api/whoop').json()['data']=={}
+
+
+def test_dashboard_includes_whoop_movement_without_counting_matching_manual_workout(secured,connected_app):
+    service=connected_app.state.whoop
+    from datetime import datetime, timezone
+    state={'token':{'access_token':'test','refresh_token':'test','expires_at':time.time()+3600},
+           'synced_at':'2026-11-04T21:00:00Z',
+           'data':{'workouts':[
+                {'id':'whoop-1','start':'2026-11-04T18:00:00Z','end':'2026-11-04T18:43:00Z','sport_name':'running','score_state':'SCORED','score':{'strain':8}},
+                {'id':'whoop-1','start':'2026-11-04T18:00:00Z','end':'2026-11-04T18:43:00Z','sport_name':'running','score_state':'SCORED','score':{'strain':8}},
+                {'id':'whoop-2','start':'2026-11-03T23:00:00Z','end':'2026-11-03T23:30:00Z','sport_name':'cycling','score_state':'SCORED','score':{'strain':6}}],
+                'cycles':[{'id':1,'start':'2026-11-04T12:00:00Z','score_state':'SCORED','score':{'kilojoule':4184}}]}}
+    service.save(state)
+    result=secured.get('/api/dashboard?day=2026-11-04').json()
+    assert result['today']['workout_minutes']==43
+    assert result['week']['workout_minutes']==73
+    assert result['days'][-1]['workout_minutes']==43
+    assert result['whoop_energy_kcal']==1000
+    assert result['today']['calories']==0  # Burn is not food intake.
+    assert sum(item['title'].startswith('WHOOP') for item in result['timeline'])==2
+    manual={'workout_type':'Run','minutes':43,'occurred_at':'2026-11-04T18:00:00Z','notes':'Same session','exercises':[]}
+    assert secured.post('/api/workouts',json=manual).status_code==201
+    result=secured.get('/api/dashboard?day=2026-11-04').json()
+    assert result['today']['workout_minutes']==43
+    assert result['week']['workout_minutes']==73
+    assert sum(item['title'].startswith('WHOOP') for item in result['timeline'])==1
+    assert len(secured.get('/api/workouts').json())==1

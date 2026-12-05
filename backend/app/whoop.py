@@ -233,3 +233,23 @@ def install(app, settings):
                 request('DELETE', '/developer/v2/user/access', headers={'Authorization': 'Bearer ' + access})
             service.save({})
         return {'disconnected': True}
+
+
+def workout_intervals(rows):
+    """Deduplicated scored or unscored WHOOP sessions with usable UTC times."""
+    result, seen = [], set()
+    for row in rows:
+        try:
+            key = str(row['id'])
+            if key in seen:
+                continue
+            start = datetime.fromisoformat(row['start'].replace('Z', '+00:00'))
+            end = datetime.fromisoformat(row['end'].replace('Z', '+00:00'))
+            minutes = (end-start).total_seconds()/60
+            if start.tzinfo is None or end.tzinfo is None or not 1 <= minutes <= 1440:
+                continue
+            seen.add(key)
+            result.append((start,end,row))
+        except (KeyError, TypeError, ValueError):
+            continue
+    return result

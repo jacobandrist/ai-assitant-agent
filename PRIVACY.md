@@ -12,7 +12,7 @@ With permission through WHOOP's authorization screen, the application reads WHOO
 
 ## How information is used
 
-Personal records support the dashboard, tracking, search, and optional learning and assistant features. WHOOP information is used to display personal health and workout readings. WHOOP synchronization is initiated by the owner and currently requests a rolling 30-day window. WHOOP records are displayed separately from manually logged activity totals.
+Personal records support the dashboard, tracking, search, and optional learning and assistant features. WHOOP information is used to display personal health and workout readings. WHOOP synchronization is initiated by the owner and currently requests a rolling 30-day window. WHOOP workout minutes contribute to dashboard movement totals and charts. Matching manual workout sessions are counted once when their time intervals overlap substantially. WHOOP records remain in the separate integration store, and cycle energy burned is displayed separately from food calories consumed.
 
 The application does not sell personal information, use it for advertising, or include advertising or third-party analytics trackers.
 
