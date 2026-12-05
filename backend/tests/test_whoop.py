@@ -1,4 +1,5 @@
 import time
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit, parse_qs
 from unittest.mock import Mock
 import pytest
@@ -83,6 +84,40 @@ def test_sync_pagination_refresh_dedup_and_failure_preserves(secured,connected_a
     assert result.status_code==200,result.text
     assert len(result.json()['data']['workouts'])==1
     assert service.load()['token']['refresh_token']=='rotated-refresh'
+
+
+def test_open_sync_skips_recent_snapshot_but_manual_sync_forces_refresh(secured,connected_app,monkeypatch):
+    authorize(secured,monkeypatch)
+    service=connected_app.state.whoop
+    state=service.load()
+    state['synced_at']=datetime.now(timezone.utc).isoformat()
+    state['data']={'workouts':[record()]}
+    service.save(state)
+    provider=Mock(return_value={'records':[]})
+    monkeypatch.setattr(whoop,'request',provider)
+    recent=secured.post('/api/whoop/sync?auto=true')
+    assert recent.status_code==200
+    assert recent.json()['data']==state['data']
+    assert recent.json()['synced_at']==state['synced_at']
+    provider.assert_not_called()
+    forced=secured.post('/api/whoop/sync')
+    assert forced.status_code==200
+    assert provider.call_count==4
+    assert forced.json()['data']['workouts']==[]
+
+
+def test_open_sync_refreshes_stale_snapshot(secured,connected_app,monkeypatch):
+    authorize(secured,monkeypatch)
+    service=connected_app.state.whoop
+    state=service.load()
+    state['synced_at']=(datetime.now(timezone.utc)-timedelta(minutes=6)).isoformat()
+    service.save(state)
+    provider=Mock(return_value={'records':[]})
+    monkeypatch.setattr(whoop,'request',provider)
+    result=secured.post('/api/whoop/sync?auto=true')
+    assert result.status_code==200
+    assert provider.call_count==4
+    assert result.json()['synced_at']!=state['synced_at']
     assert 'rotated' not in result.text
     assert secured.get('/api/workouts').json()==[]  # No duplicate manual logs.
     before=result.json()['data']

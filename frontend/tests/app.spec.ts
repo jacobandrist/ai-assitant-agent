@@ -112,8 +112,10 @@ test('WHOOP setup and synced readings have clear controls and dates',async({page
  await expect(page.getByRole('heading',{name:'WHOOP',exact:true})).toBeVisible()
  await expect(page.getByText('Set up your WHOOP developer app',{exact:false})).toBeVisible()
  let synced=false
- await page.route('**/api/whoop',route=>route.fulfill({json:{configured:true,connected:true,synced_at:'2026-12-05T01:00:00Z',data:{recovery:[{id:1,created_at:'2026-12-04T14:00:00Z',score_state:'SCORED',score:{recovery_score:82,resting_heart_rate:54,hrv_rmssd_milli:70}}],workouts:[]}}}))
- await page.route('**/api/whoop/sync',route=>{synced=true;return route.fulfill({json:{configured:true,connected:true,synced_at:'2026-12-05T01:01:00Z',data:{recovery:[{id:1,created_at:'2026-12-04T14:00:00Z',score_state:'SCORED',score:{recovery_score:82,resting_heart_rate:54,hrv_rmssd_milli:70}}]}}})})
+ const status=()=>({configured:true,connected:true,synced_at:synced?'2026-12-05T01:01:00Z':'2026-12-05T01:00:00Z',data:{recovery:[{id:1,created_at:'2026-12-04T14:00:00Z',score_state:'SCORED',score:{recovery_score:82,resting_heart_rate:54,hrv_rmssd_milli:70}}],workouts:[]}})
+ await page.route('**/api/whoop',route=>route.fulfill({json:status()}))
+ await page.route('**/api/whoop/sync?auto=true',route=>route.fulfill({json:status()}))
+ await page.route('**/api/whoop/sync',route=>{synced=true;return route.fulfill({json:status()})})
  await page.reload()
  await expect(page.getByText('82%',{exact:true})).toBeVisible()
  await page.getByRole('button',{name:'Sync WHOOP',exact:true}).click()
@@ -124,6 +126,35 @@ test('WHOOP setup and synced readings have clear controls and dates',async({page
  await expect(page.getByText('82%',{exact:true})).toBeVisible()
  expect(await page.locator('.stat-grid').evaluate(el=>!!(el.compareDocumentPosition(document.querySelector('.whoop-card')!) & Node.DOCUMENT_POSITION_FOLLOWING))).toBeTruthy()
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy()
+})
+
+test('opening Pi Life automatically syncs WHOOP once and refreshes dashboard',async({page})=>{
+ let autoCalls=0, dashboardCalls=0
+ const status=()=>({configured:true,connected:true,synced_at:autoCalls?'2026-12-05T01:01:00Z':'2026-12-05T01:00:00Z',data:{workouts:[]}})
+ await page.route('**/api/whoop',route=>route.fulfill({json:status()}))
+ await page.route('**/api/whoop/sync?auto=true',route=>{autoCalls++;return route.fulfill({json:status()})})
+ await page.route('**/api/dashboard?days=*',route=>{dashboardCalls++;return route.continue()})
+ await page.goto('/#overview')
+ await expect.poll(()=>autoCalls).toBe(1)
+ await expect.poll(()=>dashboardCalls).toBeGreaterThanOrEqual(2)
+ await expect(page.getByText('Last synced Dec 4 · 7:01 PM',{exact:false})).toBeVisible()
+ await page.getByRole('button',{name:'Workouts',exact:true}).click()
+ await page.getByRole('button',{name:'Overview',exact:true}).click()
+ expect(autoCalls).toBe(1)
+ await page.reload()
+ await expect.poll(()=>autoCalls).toBe(2)
+})
+
+test('automatic WHOOP failure keeps saved data and manual retry available',async({page})=>{
+ const status={configured:true,connected:true,synced_at:'2026-12-05T01:00:00Z',data:{recovery:[{id:1,created_at:'2026-12-04T14:00:00Z',score_state:'SCORED',score:{recovery_score:82}}],workouts:[]}}
+ await page.route('**/api/whoop',route=>route.fulfill({json:status}))
+ await page.route('**/api/whoop/sync?auto=true',route=>route.fulfill({status:503,json:{detail:'WHOOP is unavailable. Previous synced data is safe.'}}))
+ await page.route('**/api/whoop/sync',route=>route.fulfill({json:status}))
+ await page.goto('/#overview')
+ await expect(page.getByRole('alert').filter({hasText:'Automatic sync failed'})).toBeVisible()
+ await expect(page.getByText('82%',{exact:true})).toBeVisible()
+ await page.getByRole('button',{name:'Sync WHOOP',exact:true}).click()
+ await expect(page.getByRole('alert').filter({hasText:'Automatic sync failed'})).toHaveCount(0)
 })
 
 test('Overview ranges, WHOOP stat labels, progress period, and navigation',async({page})=>{
@@ -154,7 +185,9 @@ test('Overview ranges, WHOOP stat labels, progress period, and navigation',async
 
 test('WHOOP workouts show ten at a time',async({page})=>{
  const workouts=Array.from({length:23},(_,i)=>({id:String(i+1),start:`2026-12-${String(23-i).padStart(2,'0')}T18:00:00Z`,end:`2026-12-${String(23-i).padStart(2,'0')}T18:40:00Z`,sport_name:`Workout ${i+1}`,score_state:'SCORED',score:{strain:8}}))
- await page.route('**/api/whoop',route=>route.fulfill({json:{configured:true,connected:true,synced_at:'2026-12-05T01:00:00Z',data:{workouts}}}))
+ const status={configured:true,connected:true,synced_at:'2026-12-05T01:00:00Z',data:{workouts}}
+ await page.route('**/api/whoop',route=>route.fulfill({json:status}))
+ await page.route('**/api/whoop/sync?auto=true',route=>route.fulfill({json:status}))
  await page.goto('/#overview')
  await page.getByText('WHOOP workouts · last 30 days').click()
  const list=page.locator('.whoop-card details .record')

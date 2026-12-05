@@ -1,4 +1,4 @@
-"""Single-user WHOOP OAuth and explicit sync; secrets never leave this service."""
+"""Single-user WHOOP OAuth and on-open/manual sync; secrets never leave this service."""
 import fcntl
 import hashlib
 import hmac
@@ -124,9 +124,17 @@ class Whoop:
             return self.tokens(state, grant_type='refresh_token', refresh_token=token['refresh_token'], scope='offline')
         return token['access_token']
 
-    def sync(self):
+    def sync(self, *, if_recent=False):
         with self.exclusive():
             state = self.load()
+            if if_recent and state.get('synced_at'):
+                try:
+                    last = datetime.fromisoformat(state['synced_at'].replace('Z', '+00:00'))
+                    age = datetime.now(timezone.utc) - last if last.tzinfo else None
+                    if age is not None and timedelta(0) <= age < timedelta(minutes=5):
+                        return self.status()
+                except (ValueError, TypeError, AttributeError):
+                    pass
             access = self.access(state)
             now = datetime.now(timezone.utc)
             # Cover every day of a 31-day calendar month, including the start-day boundary.
@@ -220,8 +228,8 @@ def install(app, settings):
         return response
 
     @app.post('/api/whoop/sync')
-    def sync():
-        return service.sync()
+    def sync(auto: bool = False):
+        return service.sync(if_recent=auto)
 
     @app.delete('/api/whoop')
     def disconnect(confirmed: bool = False):
