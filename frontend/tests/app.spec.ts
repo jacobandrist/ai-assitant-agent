@@ -125,3 +125,19 @@ test('WHOOP setup and synced readings have clear controls and dates',async({page
  expect(await page.locator('.whoop-card').evaluate(el=>!!(el.compareDocumentPosition(document.querySelector('.stat-grid')!) & Node.DOCUMENT_POSITION_FOLLOWING))).toBeTruthy()
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy()
 })
+
+
+test('WHOOP workouts show ten at a time',async({page})=>{
+ const workouts=Array.from({length:23},(_,i)=>({id:String(i+1),start:`2026-12-${String(23-i).padStart(2,'0')}T18:00:00Z`,end:`2026-12-${String(23-i).padStart(2,'0')}T18:40:00Z`,sport_name:`Workout ${i+1}`,score_state:'SCORED',score:{strain:8}}))
+ await page.route('**/api/whoop',route=>route.fulfill({json:{configured:true,connected:true,synced_at:'2026-12-05T01:00:00Z',data:{workouts}}}))
+ await page.goto('/#overview')
+ await page.getByText('WHOOP workouts · last 30 days').click()
+ const list=page.locator('.whoop-card details .record')
+ await expect(list).toHaveCount(10)
+ await expect(page.getByRole('button',{name:'Load more workouts'})).toBeVisible()
+ await page.getByRole('button',{name:'Load more workouts'}).click()
+ await expect(list).toHaveCount(20)
+ await page.getByRole('button',{name:'Load more workouts'}).click()
+ await expect(list).toHaveCount(23)
+ await expect(page.getByRole('button',{name:'Load more workouts'})).toHaveCount(0)
+})
