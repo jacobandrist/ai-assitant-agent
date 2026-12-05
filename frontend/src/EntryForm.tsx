@@ -8,7 +8,9 @@ export const zone = 'America/Chicago'
 export const formatDate = (value:string) => DateTime.fromISO(value, {zone}).toFormat('MMM d · h:mm a')
 const names:Record<Kind,string> = {meals:'meal', workouts:'workout', study:'study session', water:'water intake', activities:'activity'}
 
-export default function EntryForm({kind, entry, inboxId, onClose, onSave}:{kind:Kind;entry?:Entry;inboxId?:number;onClose:()=>void;onSave:()=>void}) {
+export default function EntryForm({kind:initialKind, entry, inboxId, onClose, onSave}:{kind:Kind;entry?:Entry;inboxId?:number;onClose:()=>void;onSave:()=>void}) {
+  const [kind,setKind] = useState<Kind>(initialKind)
+  const [description,setDescription] = useState(''),[draftNotice,setDraftNotice] = useState('')
   const dialog = useRef<HTMLDialogElement>(null)
   const [busy,setBusy] = useState(false), [analyzing,setAnalyzing] = useState(false), [error,setError] = useState('')
   const [file,setFile] = useState<File>(), [preview,setPreview] = useState('')
@@ -23,6 +25,15 @@ export default function EntryForm({kind, entry, inboxId, onClose, onSave}:{kind:
   const change = (key:string,value:string) => setFields(f=>({...f,[key]:value}))
   function field(key:string,label:string,type='text',max?:number) {
     return <label>{label}<input name={key} value={fields[key]} type={type} required={key!=='notes'} min={type==='number'?0:undefined} max={max} step={type==='number'?'any':undefined} maxLength={type==='text'?200:undefined} onChange={e=>change(key,e.target.value)}/></label>
+  }
+  async function interpret() {
+    setAnalyzing(true);setError('');setDraftNotice('')
+    try {
+      const result=await api<{kind:Kind;payload:Record<string,unknown>;message:string}>('/ai/log-draft',{method:'POST',body:JSON.stringify({message:description})})
+      setKind(result.kind);setExercises([])
+      setFields(f=>({...f,...Object.fromEntries(Object.entries(result.payload).filter(([key])=>key!=='exercises').map(([key,value])=>[key,key==='occurred_at'?DateTime.fromISO(String(value)).setZone(zone).toFormat("yyyy-MM-dd'T'HH:mm"):String(value)]))}))
+      setDraftNotice(result.message)
+    } catch(e){setError((e as Error).message)} finally {setAnalyzing(false)}
   }
   async function analyze() {
     if (!file && !inboxId) return
@@ -52,6 +63,7 @@ export default function EntryForm({kind, entry, inboxId, onClose, onSave}:{kind:
   }
   return <dialog ref={dialog} onCancel={e=>{e.preventDefault();if(!busy&&!analyzing)onClose()}} className="modal"><form onSubmit={submit}>
     <div className="modal-title"><div><p className="eyebrow">A little progress, recorded</p><h2>{entry&&!inboxId?'Edit':'Log'} {names[kind]}</h2></div><button type="button" className="icon-button" aria-label="Close" disabled={busy||analyzing} onClick={onClose}><X/></button></div>
+    {!entry&&!inboxId&&initialKind!=='meals'&&<div className="quick-log"><label>Describe what you did<textarea value={description} onChange={e=>setDescription(e.target.value)} maxLength={2000} placeholder="I worked out for 43 minutes yesterday at 6 pm"/></label><button type="button" className="button secondary" disabled={analyzing||busy||!description.trim()} onClick={interpret}>{analyzing?'Understanding…':'Fill in details'}</button><p className="small muted mt-3">Uses the current Chicago date and time unless you specify today, yesterday, a date (YYYY-MM-DD), or a time. Common phrases work without AI; other wording is sent to OpenAI when configured.</p>{draftNotice&&<p role="status" className="notice">{draftNotice}</p>}</div>}
     {kind==='meals'&&inboxId&&<div className="notice"><p>Review and confirm before this becomes a logged meal. Requesting analysis sends the Inbox photo to OpenAI.</p><button type="button" className="text-button" disabled={analyzing} onClick={analyze}>{analyzing?'Analyzing…':'Analyze Inbox photo'}</button></div>}
     {kind==='meals'&&!entry&&<div className="photo-upload">
       {preview&&<img src={preview} alt="Meal to review"/>}

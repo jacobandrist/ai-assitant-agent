@@ -29,7 +29,9 @@ httpcore==1.0.9
 httptools==0.9.0
     # via uvicorn
 httpx==0.28.1
-    # via openai
+    # via
+    #   -r backend/requirements.txt
+    #   openai
 idna==3.20
     # via
     #   anyio

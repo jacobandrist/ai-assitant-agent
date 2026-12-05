@@ -41,10 +41,21 @@ def create_app(settings=default_settings):
 
     from .knowledge_routes import install
     install(app, db, settings)
+    from .whoop import install as install_whoop
+    install_whoop(app, settings)
 
     @app.exception_handler(AIUnavailable)
     async def ai_error(_, error):
         return JSONResponse({'detail': str(error)}, status_code=503)
+
+    from .quick_log import QuickIn, draft
+
+    @app.post('/api/ai/log-draft')
+    def log_draft(payload: QuickIn):
+        try:
+            return draft(app.state.ai, payload.message)
+        except ValidationError:
+            raise HTTPException(422, 'Include a valid duration or amount, for example “worked out for 43 minutes”.') from None
 
     @app.get('/api/health')
     def health():

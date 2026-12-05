@@ -68,7 +68,7 @@ class Guard:
         async def secure_send(message):
             if message['type'] == 'http.response.start':
                 message['headers'] += [(b'x-content-type-options', b'nosniff'), (b'x-frame-options', b'DENY'),
-                    (b'referrer-policy', b'no-referrer'), (b'cache-control', b'no-store' if api else b'no-cache'),
+                    (b'referrer-policy', b'no-referrer'), (b'cache-control', b'no-store' if api or path == '/whoop/callback' else b'no-cache'),
                     (b'content-security-policy', b"default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'")]
             await send(message)
 

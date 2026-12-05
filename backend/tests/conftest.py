@@ -13,3 +13,8 @@ def app(tmp_path):
 def client(app):
     with TestClient(app) as client:
         yield client
+
+
+@pytest.fixture(autouse=True)
+def no_external_articles(monkeypatch):
+    monkeypatch.setattr('app.article_fetch.extract', lambda url: None)

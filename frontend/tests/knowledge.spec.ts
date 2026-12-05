@@ -78,3 +78,26 @@ test('Inbox meal photo stays pending until editable confirmation',async({page,re
  const meals=await (await request.get('/api/meals')).json()
  expect(meals.find((m:{name:string})=>m.name===title).calories).toBe(420)
 })
+
+test('Inbox imports an article and offers manual fallback for video links',async({page},info)=>{
+ await page.goto('/#inbox')
+ await page.getByLabel('Ask AI to sort this capture').uncheck()
+ for(const [url,success] of [['https://example.com/pi-life-test-article',true],['https://www.tiktok.com/video/123',false]] as const){
+  const message=`Keep this ${info.project.name} ${url}`
+  await page.getByRole('textbox',{name:'Inbox message'}).fill(message)
+  await page.getByRole('button',{name:'Send to Inbox'}).click()
+  const card=page.locator('.inbox-message').filter({hasText:message}).first()
+  await card.locator('summary').click()
+  await card.getByRole('combobox',{name:'Destination',exact:true}).selectOption('knowledge')
+  await card.getByRole('button',{name:'Save destination'}).click()
+  await expect(card).toContainText(success?'imported and searchable':'paste source text / a transcript')
+ }
+ await page.goto('/#knowledge')
+ await page.getByRole('textbox',{name:'Knowledge search'}).fill('Quasar')
+ const resource=page.locator('.resource-card').filter({hasText:`Keep this ${info.project.name}`}).first()
+ await expect(resource).toBeVisible()
+ await resource.click()
+ await page.getByText('Read supplied source text',{exact:true}).click()
+ await expect(page.locator('.prose-block').filter({hasText:'Quasar orchards'})).toBeVisible()
+ await expect(page.locator('a[href="https://example.com/pi-life-test-article"]').first()).toBeVisible()
+})

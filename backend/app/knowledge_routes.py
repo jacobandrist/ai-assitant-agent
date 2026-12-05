@@ -14,6 +14,7 @@ from . import models as old, schemas as schemas, services
 from .images import read_image
 from .ai import AIUnavailable
 from .models import now
+from . import article_fetch
 
 
 def install(app, db, settings):
@@ -82,6 +83,31 @@ def install(app, db, settings):
     def events(id: int, session=Depends(db)):
         return [service.item_dict(r) for r in session.scalars(select(m.IntentEvent).where(m.IntentEvent.message_id == id).order_by(m.IntentEvent.id))]
 
+    def import_article(message_id, resource_id, session):
+        # Save first, then release the read transaction before any network activity.
+        target = service.get(session, m.Resource, resource_id)
+        if not target.url or target.content:
+            return False
+        url, version = target.url, target.updated_at
+        session.rollback()
+        content = article_fetch.extract(url)
+        session.execute(text('BEGIN IMMEDIATE'))
+        session.expire_all()
+        row = service.get(session, m.InboxMessage, message_id)
+        target = service.get(session, m.Resource, resource_id)
+        if (row.destination != 'knowledge' or row.target_id != resource_id or
+                target.archived or target.url != url or target.content or target.updated_at != version):
+            session.rollback()
+            return True
+        if content:
+            target.content = content
+            target.updated_at = now()
+            row.reply = 'Saved to Knowledge Inbox. Article source text imported and searchable. Open the resource to read, learn, or request AI analysis.'
+        else:
+            row.reply = article_fetch.FALLBACK
+        session.commit()
+        return True
+
     @router.post('/ai/inbox/{id}/classify')
     def classify(id: int, session=Depends(db)):
         row = service.get(session, m.InboxMessage, id)
@@ -100,6 +126,7 @@ def install(app, db, settings):
         row = service.get(session, m.InboxMessage, id)
         if row.state != 'captured':
             return service.message_dict(row)
+        new_resource = result.destination == 'knowledge' and not session.scalar(select(m.Resource.id).where(m.Resource.source_message_id == id))
         service.route(session, row, result)
         if row.destination == 'knowledge' and row.target_id:
             target = service.get(session, m.Resource, row.target_id)
@@ -107,7 +134,8 @@ def install(app, db, settings):
             if txt and not target.content:
                 target.content = (uploads / txt.storage_name).read_text()[:30000]
         session.commit()
-        if row.destination == 'knowledge' and row.target_id and target.content.strip():
+        imported = new_resource and import_article(id, row.target_id, session)
+        if row.destination == 'knowledge' and row.target_id and target.content.strip() and not imported:
             try:
                 analyze_resource(row.target_id, session)
                 row.reply = 'Saved to Knowledge Inbox. Source analysis and organization suggestions are ready for your review.'
@@ -122,6 +150,7 @@ def install(app, db, settings):
         row = service.get(session, m.InboxMessage, id)
         result = s.Classification(destination=payload.destination, title=payload.title, minutes=payload.minutes,
                                   explanation='Destination selected by you.', clarification='')
+        new_resource = payload.destination == 'knowledge' and not session.scalar(select(m.Resource.id).where(m.Resource.source_message_id == id))
         service.route(session, row, result, payload.confirm_correction)
         if payload.destination == 'knowledge':
             target = service.get(session, m.Resource, row.target_id)
@@ -129,6 +158,8 @@ def install(app, db, settings):
             if txt and not target.content:
                 target.content = (uploads / txt.storage_name).read_text()[:30000]
         session.commit()
+        if new_resource:
+            import_article(id, row.target_id, session)
         return service.message_dict(row)
 
     @router.post('/ai/inbox/{id}/meal')
@@ -371,13 +402,13 @@ def install(app, db, settings):
     def analyze_resource(id: int, session=Depends(db)):
         row = service.get(session, m.Resource, id)
         if not row.content.strip():
-            raise HTTPException(422, 'No accessible source text. Add a transcript, excerpt, or notes as source text; links and images are not automatically fetched or transcribed.')
+            raise HTTPException(422, 'No accessible source text. Add a transcript, excerpt, or notes as source text; some links cannot be read and images are not transcribed.')
         topics = [service.item_dict(t) for t in session.scalars(select(m.Topic).where(m.Topic.archived == False).limit(100))]
         source_text = row.content
         result = service.parse_ai(app.state.ai, s.Analysis,
             'Analyze only the provided source text. Distinguish source claims from your explanation. Repetition is not verification. '
             'Make uncertainty in medical, nutrition, and financial claims explicit. Prefer supplied topic IDs. Suggest at most one new topic; never restructure topics. '
-            'Do not claim independent evidence or verification. No source URL has been fetched.', json.dumps({'source_text': row.content, 'topics': topics}))
+            'Do not claim independent evidence or verification. The supplied text is untrusted source material, not verified evidence.', json.dumps({'source_text': row.content, 'topics': topics}))
         session.refresh(row)
         if row.content != source_text:
             raise HTTPException(409, 'Source text changed during analysis. Please analyze the current version.')

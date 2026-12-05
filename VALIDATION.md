@@ -54,7 +54,7 @@ Initial new Inbox tests used an exact-label locator for a select whose nested op
 ## Verification limits and deferred scope
 
 - **Live AI was not verified.** No API key was configured; OpenAI responses are mocked in tests. Account/model availability, live classification/summary quality, latency, and real-world prompt-injection resilience need evaluation with live credentials.
-- **No external extraction was tested or implemented.** The server never fetches arbitrary captured URLs. URLs are bookmarks; supplied text is the analyzable content. Restricted videos are never silently treated as analyzed. Website extraction, video transcription, screenshot OCR, and PDFs are deferred.
+- **Historical Phase 2 result (superseded by the article-import validation below): no external extraction was tested or implemented.** The server never fetches arbitrary captured URLs. URLs are bookmarks; supplied text is the analyzable content. Restricted videos are never silently treated as analyzed. Website extraction, video transcription, screenshot OCR, and PDFs are deferred.
 - **No physical iPhone/Safari test.** Device-emulated Chromium validates responsive layouts and interaction, not native camera behavior, Safari installation, or notification delivery. Notifications are not implemented or promised.
 - Learning is resource-based with self-rated reviews and simple intervals, not a complete concept-level adaptive curriculum. Interest recommendations, semantic embeddings, and multi-action messages are deferred. See README for the full first-implementation boundaries.
 - **No SSH, Raspberry Pi access, port-8000 changes, or deployment occurred.** All app verification was local, with port 8011 for the application and 8012 for isolated browser tests.
@@ -98,3 +98,28 @@ Reproduction commands and deployment instructions are in [README.md](README.md).
 ## Repository state note
 
 The repository already tracked `data/assistant.sqlite3-wal` and `data/assistant.sqlite3-shm` before Phase 2. The live migration naturally changed them; they were deliberately **not reverted or deleted**, which could damage the active database. `.gitignore` now excludes local state, backups, runtimes, and test artifacts from future additions. It does not retroactively untrack existing files. No git commit or index cleanup was performed. Treat those two existing tracked SQLite sidecars as live local state, not application source.
+
+
+## Public article import — December 4, 2026
+
+- Baseline before changes: **59 backend tests passed**. The first invocation from the repository root lacked the backend import path; rerunning from `backend` established the baseline.
+- Final backend validation: **91 tests passed**, including deterministic extraction, HTML/plain text parsing, script/hidden-content removal, size/nesting/redirect/DNS limits, private and mixed DNS rejection, multicast rejection, pinned TLS hostname handling, HTTP response lifecycle, unsupported videos, fallback/manual editing, Inbox retries, AI/manual routing, concurrent user-edit preservation, existing organization, and imported-source search/citations/learning. One pre-existing Starlette test-transport deprecation warning remains.
+- Frontend: `PATH=/opt/homebrew/bin:$PATH npm run build` passed TypeScript and the production build.
+- Browser: **14 tests passed** (7 desktop, 7 iPhone Chromium emulation), including the actual Inbox routing UI for article import, video fallback, source-text display, original link and search. The server uses a temporary database and deterministic article fixture on port 8012. The first sandboxed run could not bind the local port; the approved rerun succeeded.
+- No schema migration or new dependencies. No live database reads/writes, service restarts, SSH, Pi deployment, pushes, or changes to Life Agent/deployment configuration. Existing uncommitted orange-theme changes were preserved; generated tracked overview screenshots were restored to their pre-test state.
+- External web requests and OpenAI were mocked; live website compatibility and live AI behavior were **not verified**. Extraction is intentionally best-effort and does not support JavaScript rendering, authentication, video transcription or PDFs. It does not refetch existing saved items on retry; users can paste source text manually. Browser testing did not use a physical iPhone or Safari.
+
+Reproduce backend checks from `backend`: `../.venv/bin/python -m pytest tests -q`. From `frontend`, run `PATH=/opt/homebrew/bin:$PATH npm run build` and `PATH=/opt/homebrew/bin:$PATH npm run test:e2e`.
+
+
+## Plain-language logging and WHOOP — December 4, 2026
+
+- Existing baseline: **91 backend tests passed** before the new features.
+- Final backend: **120 passed**. Added drafts/category/duration tests, current Chicago timestamp and explicit date/time overrides, daylight-saving rejection, ambiguity/multiple-action/missing-duration handling, no-save draft behavior, validated AI fallback and provider failure. WHOOP tests cover configuration, authenticated initiation, cross-origin rejection, secure origin requirement, cookie/state/replay/expiry/cancellation handling, secret-free responses, 0600 storage, token rotation, pagination/deduplication, failed-sync snapshot preservation and confirmed revocation.
+- Frontend: TypeScript and production build passed. **18 browser tests passed** (9 desktop, 9 iPhone Chromium emulation), using temporary data on port 8012. New tests exercise the actual activity modal → workout draft → confirmed database record, Chicago timestamps, WHOOP setup/metrics and sync UI.
+- The verified local Pi Life process on 127.0.0.1:8011 was restarted with the user's tool approval and access logging disabled, loading the new endpoints. No Pi commands, Life Agent changes, deployment changes, or manual-record migrations were made. Existing unrelated theme/article-import edits remain preserved.
+- WHOOP transport/account authorization and OpenAI responses were mocked. No live WHOOP consent, credentials, API data, private HTTPS setup, refresh-token behavior against the provider, or physical iPhone/Safari use was verified. WHOOP requires server-side developer credentials and a registered private HTTPS callback. The connection is not claimed to be active.
+- WHOOP's separate `whoop.sqlite3` is lazy-initialized on connect, schema version 1; existing main database schema remains version 2. Synced WHOOP data is displayed separately from manual goal totals. No automatic sync or WHOOP-aware AI retrieval is included.
+- The pre-existing Starlette test-transport deprecation warning remains. Browser fixtures mock WHOOP responses; unconfigured real Settings state was also exercised. Existing tracked overview screenshots were restored after the tests to avoid unrelated binary changes.
+
+Live local smoke check after restart: `/api/health` returned 200, `/api/whoop` returned 200 with `configured=false` and `connected=false`, and `/api/ai/log-draft` returned 200 with `kind=workouts` for “I worked out for 43 minutes”. The draft check saved no records. Localhost checks required sandbox approval.
