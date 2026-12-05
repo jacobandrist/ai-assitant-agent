@@ -144,9 +144,16 @@ class Timeline(Schema):
 
 class Dashboard(Schema):
     whoop_energy_kcal: int | None = None
+    whoop_energy_at: datetime | None = None
+    whoop_sleep_performance: float | None = None
+    whoop_sleep_at: datetime | None = None
+    whoop_cycle_strain: float | None = None
+    whoop_cycle_at: datetime | None = None
     date: date
     today: Totals
     week: Totals
+    month: Totals
+    month_start: date
     days: list[Day]
     goals: GoalsIn
     timeline: list[Timeline]

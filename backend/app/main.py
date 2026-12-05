@@ -66,11 +66,14 @@ def create_app(settings=default_settings):
         return {'ai_configured': bool(settings.openai_api_key), 'timezone': 'America/Chicago'}
 
     @app.get('/api/dashboard', response_model=s.Dashboard)
-    def dashboard(day: date | None = None, session=Depends(db)):
-        result = services.dashboard(session, day or services.today())
-        if app.state.whoop.status()['connected']:
-            manual = services.records(session, 'workouts', min(result['week_start'], result['days'][0]['date']), result['date'], limit=None)
-            result = services.add_whoop_to_dashboard(result, manual, app.state.whoop.status()['data'])
+    def dashboard(day: date | None = None, days: int = Query(7, ge=7, le=30), session=Depends(db)):
+        if days not in (7, 14, 30):
+            raise HTTPException(422, 'Choose 7, 14, or 30 days.')
+        result = services.dashboard(session, day or services.today(), days)
+        whoop_status = app.state.whoop.status()
+        if whoop_status['connected']:
+            manual = services.records(session, 'workouts', min(result['week_start'], result['month_start'], result['days'][0]['date']), result['date'], limit=None)
+            result = services.add_whoop_to_dashboard(result, manual, whoop_status['data'])
         return result
 
     @app.get('/api/goals', response_model=s.GoalsIn)

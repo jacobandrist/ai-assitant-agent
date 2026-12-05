@@ -129,7 +129,8 @@ class Whoop:
             state = self.load()
             access = self.access(state)
             now = datetime.now(timezone.utc)
-            start = (now - timedelta(days=30)).isoformat()
+            # Cover every day of a 31-day calendar month, including the start-day boundary.
+            start = (now - timedelta(days=32)).isoformat()
             snapshot = {}
             for kind, path in [('recovery', 'recovery'), ('cycles', 'cycle'), ('sleep', 'activity/sleep'), ('workouts', 'activity/workout')]:
                 rows, seen, cursor = {}, set(), None

@@ -14,3 +14,4 @@ select{width:100%;background:#191614;border:1px solid #494039;border-radius:7px;
 .knowledge-snapshot{display:grid;grid-template-columns:1fr 1fr;gap:18px}@media(max-width:640px){.knowledge-snapshot{grid-template-columns:1fr}}
 
 .quick-log{padding-bottom:20px;margin-bottom:20px;border-bottom:1px solid #40372f}.whoop-card{margin-top:20px}.whoop-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin:20px 0}.whoop-metrics span,.whoop-metrics small{display:block;color:#a99d91}.whoop-metrics strong{display:block;font-size:19px;margin:8px 0}.settings-grid>.whoop-card{grid-column:1/-1}@media(max-width:480px){.whoop-metrics{grid-template-columns:1fr}}
+.period-select{width:auto;max-width:140px;min-height:40px;padding:8px 10px;background:#28231f;border-color:#51463d;color:#d7c9be;font-size:12px;cursor:pointer}.stat .progress{margin-top:10px}.stat .stat-value+.small{margin-top:20px}.overview-grid+.quick-actions+.whoop-card{margin-top:24px}

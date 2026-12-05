@@ -75,12 +75,13 @@ def local_date(row):
     return datetime.fromisoformat(row.occurred_at).astimezone(CHICAGO).date()
 
 
-def dashboard(db, day):
+def dashboard(db, day, chart_days=7):
     week_start = day - timedelta(days=day.weekday())
-    chart_start = day - timedelta(days=6)
-    data = {kind: records(db, kind, min(week_start, chart_start), day, limit=None) for kind in m.RECORDS}
+    month_start = day.replace(day=1)
+    chart_start = day - timedelta(days=chart_days-1)
+    data = {kind: records(db, kind, min(week_start, month_start, chart_start), day, limit=None) for kind in m.RECORDS}
     filter_data = lambda start, end: {kind: [r for r in rows if start <= local_date(r) <= end] for kind, rows in data.items()}
-    days = [chart_start + timedelta(days=i) for i in range(7)]
+    days = [chart_start + timedelta(days=i) for i in range(chart_days)]
     timeline = []
     for kind, rows in data.items():
         for row in rows:
@@ -89,9 +90,10 @@ def dashboard(db, day):
                       f'{row.milliliters} ml' if kind == 'water' else f'{row.minutes} min')
             timeline.append(dict(id=row.id, kind=kind, title=title, detail=detail, occurred_at=row.occurred_at))
     return dict(date=day, today=summarize(filter_data(day, day)), week=summarize(filter_data(week_start, day)),
+                month=summarize(filter_data(month_start, day)), month_start=month_start,
                 days=[dict(date=d, **summarize(filter_data(d, d))) for d in days], goals=goals(db),
                 timeline=sorted(timeline, key=lambda r: r['occurred_at'], reverse=True)[:12], week_start=week_start,
-                active_days=len({local_date(r) for rows in data.values() for r in rows if local_date(r) >= week_start}))
+                active_days=len({local_date(r) for rows in data.values() for r in rows if chart_start <= local_date(r) <= day}))
 
 
 OUTPUTS = {'meals': s.MealOut, 'workouts': s.WorkoutOut, 'study': s.StudyOut, 'water': s.WaterOut, 'activities': s.ActivityOut}
@@ -116,7 +118,7 @@ def add_whoop_to_dashboard(summary, manual_workouts, whoop_data):
     intervals = workout_intervals(whoop_data.get('workouts', []))
     for start, end, record in intervals:
         stamp = start.astimezone(CHICAGO).date()
-        if stamp < min(summary['week_start'], summary['days'][0]['date']) or stamp > summary['date']:
+        if stamp < min(summary['week_start'], summary['month_start'], summary['days'][0]['date']) or stamp > summary['date']:
             continue
         duration = round((end-start).total_seconds()/60)
         matched = False
@@ -135,6 +137,8 @@ def add_whoop_to_dashboard(summary, manual_workouts, whoop_data):
             summary['today']['workout_minutes'] += duration
         if stamp >= summary['week_start']:
             summary['week']['workout_minutes'] += duration
+        if stamp >= summary['month_start']:
+            summary['month']['workout_minutes'] += duration
         for day in summary['days']:
             if day['date'] == stamp:
                 day['workout_minutes'] += duration
@@ -148,9 +152,23 @@ def add_whoop_to_dashboard(summary, manual_workouts, whoop_data):
                     cycle.get('score_state') == 'SCORED' and isinstance(energy, (int,float)) and
                     0 <= energy <= 100000):
                 summary['whoop_energy_kcal'] = round(energy / 4.184)
+                summary['whoop_energy_at'] = cycle['start']
                 break
         except (KeyError, TypeError, ValueError, AttributeError):
             continue
+    for source, key, output, stamp_key in (('sleep','sleep_performance_percentage','whoop_sleep_performance','whoop_sleep_at'),
+                                            ('cycles','strain','whoop_cycle_strain','whoop_cycle_at')):
+        for record in whoop_data.get(source, []):
+            try:
+                stamp = datetime.fromisoformat(record['start'].replace('Z', '+00:00'))
+                value = record.get('score', {}).get(key)
+                if (stamp.astimezone(CHICAGO).date() <= summary['date'] and record.get('score_state') == 'SCORED'
+                        and isinstance(value, (int, float)) and 0 <= value <= (100 if source == 'sleep' else 21)):
+                    summary[output] = value
+                    summary[stamp_key] = record['start']
+                    break
+            except (KeyError, TypeError, ValueError, AttributeError):
+                continue
     summary['timeline'] = sorted(summary['timeline'], key=lambda row: row['occurred_at'], reverse=True)[:12]
-    summary['active_days'] = len({day['date'] for day in summary['days'] if summary['week_start'] <= day['date'] <= summary['date'] and any(day[key] for key in ('calories','water_ml','workout_minutes','study_minutes','activity_count'))})
+    summary['active_days'] = len({day['date'] for day in summary['days'] if any(day[key] for key in ('calories','water_ml','workout_minutes','study_minutes','activity_count'))})
     return summary

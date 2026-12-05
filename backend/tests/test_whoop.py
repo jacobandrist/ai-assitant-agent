@@ -114,13 +114,17 @@ def test_dashboard_includes_whoop_movement_without_counting_matching_manual_work
                 {'id':'whoop-1','start':'2026-11-04T18:00:00Z','end':'2026-11-04T18:43:00Z','sport_name':'running','score_state':'SCORED','score':{'strain':8}},
                 {'id':'whoop-1','start':'2026-11-04T18:00:00Z','end':'2026-11-04T18:43:00Z','sport_name':'running','score_state':'SCORED','score':{'strain':8}},
                 {'id':'whoop-2','start':'2026-11-03T23:00:00Z','end':'2026-11-03T23:30:00Z','sport_name':'cycling','score_state':'SCORED','score':{'strain':6}}],
-                'cycles':[{'id':1,'start':'2026-11-04T12:00:00Z','score_state':'SCORED','score':{'kilojoule':4184}}]}}
+                'cycles':[{'id':1,'start':'2026-11-04T12:00:00Z','score_state':'SCORED','score':{'kilojoule':4184,'strain':10.3}}],
+                'sleep':[{'id':1,'start':'2026-11-04T06:00:00Z','score_state':'SCORED','score':{'sleep_performance_percentage':83}}]}}
     service.save(state)
     result=secured.get('/api/dashboard?day=2026-11-04').json()
     assert result['today']['workout_minutes']==43
     assert result['week']['workout_minutes']==73
     assert result['days'][-1]['workout_minutes']==43
     assert result['whoop_energy_kcal']==1000
+    assert result['whoop_sleep_performance']==83
+    assert result['whoop_cycle_strain']==10.3
+    assert result['month']['workout_minutes']==73
     assert result['today']['calories']==0  # Burn is not food intake.
     assert sum(item['title'].startswith('WHOOP') for item in result['timeline'])==2
     manual={'workout_type':'Run','minutes':43,'occurred_at':'2026-11-04T18:00:00Z','notes':'Same session','exercises':[]}

@@ -74,6 +74,22 @@ def test_dashboard_boundaries(client):
     assert result['days'][-1]['calories']==555
 
 
+def test_dashboard_chart_ranges_and_calendar_month(client):
+    for when, minutes in [('2026-10-31T18:00:00Z', 10), ('2026-11-01T18:00:00Z', 20),
+                          ('2026-11-15T18:00:00Z', 30), ('2026-11-30T18:00:00Z', 40)]:
+        assert client.post('/api/study', json={'subject':'Review','minutes':minutes,'occurred_at':when}).status_code==201
+    result=client.get('/api/dashboard?day=2026-11-30&days=30').json()
+    assert result['month_start']=='2026-11-01'
+    assert result['month']['study_minutes']==90
+    assert result['week']['study_minutes']==40
+    assert len(result['days'])==30
+    assert result['days'][0]['date']=='2026-11-01'
+    assert result['active_days']==3
+    assert len(client.get('/api/dashboard?day=2026-11-30&days=14').json()['days'])==14
+    assert len(client.get('/api/dashboard?day=2026-11-30&days=7').json()['days'])==7
+    assert client.get('/api/dashboard?days=31').status_code==422
+
+
 @pytest.mark.parametrize('day,hours',[(date(2026,3,8),23),(date(2026,11,1),25)])
 def test_dst_day_length(day,hours):
     from datetime import datetime
